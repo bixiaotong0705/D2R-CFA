@@ -1,6 +1,6 @@
 # D2R-CFA
 
-D2R-CFA detects objects in paired visible and infrared images. It uses channel-adaptive lateral fusion at P3 and P4 and offsets predicted from the coarse feature map for P4-to-P3 aggregation. Two frozen single-modality teachers supervise the student backbones before fusion. The training loss reweights matched classes and adds a score constraint for selected class pairs.
+D2R-CFA detects objects in paired visible and infrared images. Channel-adaptive lateral fusion (CALF) combines the two streams at P3 and P4, with addition at P5. Dynamic cross-scale aggregation (DCSA) resamples P4 features before merging them with P3. During training, dual-teacher feature distillation (DTFD) supervises the pre-fusion features and inter-class logit ranking (ICLR) reweights matched classes and ranks selected competitors.
 
 The repository contains the project integration and training code for DroneVehicle oriented bounding boxes (OBB) and FLIR-aligned and LLVIP horizontal bounding boxes (HBB). Git submodules pin the three upstream source dependencies. Obtain datasets and checkpoints separately. [Third-party notices](THIRD_PARTY_NOTICES.md)
 
@@ -25,18 +25,17 @@ The synthetic check requires source dependencies and runs without image data or 
 
 ## Training and evaluation
 
-For input preparation, see `python prepare_dronevehicle.py --help` or `python prepare_hbb.py --help`. Dataset YAML templates are in `configs/`.
+Prepare paired inputs with `prepare_dronevehicle.py` or `prepare_hbb.py` (see `--help`). Both write the student YAML into `--output`. Use `data/dronevehicle`, `data/flir-aligned`, and `data/llvip` for the examples below.
 
-Train one RGB teacher and one infrared teacher per dataset. For each teacher, prepare a single-modality dataset root that presents only the corresponding modality under `images/`, with matching `labels/`. Use a data YAML with `path`, `train`, `val`, `nc`, and `names`. Keep the same box format and class IDs as the paired dataset.
-
-Select teacher checkpoints on the official validation split for DroneVehicle, the publisher holdout for FLIR-aligned, and a training-domain holdout for LLVIP.
+DroneVehicle uses one RGB teacher and one infrared teacher.
 
 ```bash
-python train_teacher.py --task obb --data data/dronevehicle-rgb.yaml --name dronevehicle_rgb
-python train_teacher.py --task obb --data data/dronevehicle-ir.yaml --name dronevehicle_ir
+python prepare_teachers.py --dataset dronevehicle --source data/dronevehicle --output data/dronevehicle-teachers
+python train_teacher.py --task obb --data data/dronevehicle-teachers/rgb.yaml --name dronevehicle_rgb
+python train_teacher.py --task obb --data data/dronevehicle-teachers/ir.yaml --name dronevehicle_ir
 ```
 
-For both HBB datasets, use `--task detect` and their respective single-modality YAMLs and run names. The teacher scripts default to 200 epochs, 640-pixel inputs, and batch size four. Each writes `teachers/<name>/weights/best.pt`. The student starts from its model configuration, loads trusted local teacher checkpoints, and holds their parameters fixed.
+For FLIR-aligned and LLVIP, use the corresponding `--dataset` and source path, then train with `--task detect`. The teacher preparation script uses the publisher holdout for FLIR-aligned and creates a holdout from the LLVIP training split. Each teacher run writes `teachers/<name>/weights/best.pt`. Use local checkpoints you trust.
 
 ### DroneVehicle OBB
 
@@ -52,8 +51,8 @@ The score constraint uses the reciprocal `car`/`person` pair, selected from the 
 The release command runs on one GPU. The recorded benchmark run used two GPUs and a global batch size of eight.
 
 ```bash
-python -m d2r_cfa.hbb train --dataset flir-aligned --data data/flir-aligned.yaml --teacher-rgb teachers/flir_rgb/weights/best.pt --teacher-ir teachers/flir_ir/weights/best.pt --class-stats configs/flir-class-stats.json --device 0 --epochs 200 --batch 8 --imgsz 640 --project runs --name flir-aligned
-python -m d2r_cfa.hbb evaluate --dataset flir-aligned --data data/flir-aligned.yaml --weights runs/flir-aligned/weights/best.pt --split val --device 0 --imgsz 640
+python -m d2r_cfa.hbb train --dataset flir-aligned --data data/flir-aligned/flir-aligned.yaml --teacher-rgb teachers/flir_rgb/weights/best.pt --teacher-ir teachers/flir_ir/weights/best.pt --class-stats configs/flir-class-stats.json --device 0 --epochs 200 --batch 8 --imgsz 640 --project runs --name flir-aligned
+python -m d2r_cfa.hbb evaluate --dataset flir-aligned --data data/flir-aligned/flir-aligned.yaml --weights runs/flir-aligned/weights/best.pt --split val --device 0 --imgsz 640
 ```
 
 ### LLVIP HBB
@@ -61,8 +60,8 @@ python -m d2r_cfa.hbb evaluate --dataset flir-aligned --data data/flir-aligned.y
 LLVIP has one class, so the class weight is one and the pair term is zero. Evaluate `last.pt` from the fixed stopping epoch at the 1,280-pixel resolution.
 
 ```bash
-python -m d2r_cfa.hbb train --dataset llvip --data data/llvip.yaml --teacher-rgb teachers/llvip_rgb/weights/best.pt --teacher-ir teachers/llvip_ir/weights/best.pt --device 0 --epochs 100 --stop-epoch 37 --batch 2 --imgsz 1280 --workers 4 --project runs --name llvip
-python -m d2r_cfa.hbb evaluate --dataset llvip --data data/llvip.yaml --weights runs/llvip/weights/last.pt --split test --device 0 --imgsz 1280
+python -m d2r_cfa.hbb train --dataset llvip --data data/llvip/llvip.yaml --teacher-rgb teachers/llvip_rgb/weights/best.pt --teacher-ir teachers/llvip_ir/weights/best.pt --device 0 --epochs 100 --stop-epoch 37 --batch 2 --imgsz 1280 --workers 4 --project runs --name llvip
+python -m d2r_cfa.hbb evaluate --dataset llvip --data data/llvip/llvip.yaml --weights runs/llvip/weights/last.pt --split test --device 0 --imgsz 1280
 ```
 
 ## Datasets

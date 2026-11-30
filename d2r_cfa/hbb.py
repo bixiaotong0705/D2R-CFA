@@ -200,10 +200,10 @@ def main(argv=None):
     train.add_argument("--teacher-ir", type=Path, required=True, help="Trusted infrared teacher checkpoint")
     train.add_argument("--class-stats", type=Path, help="FLIR training-only class statistics JSON")
     train.add_argument("--epochs", type=int, help="Length of the learning-rate schedule")
-    train.add_argument("--stop-epoch", type=int, help="Freeze this epoch and skip validation during training")
+    train.add_argument("--stop-epoch", type=int, help="Freeze this epoch and skip training validation (LLVIP default: 37)")
     evaluate.add_argument("--project", type=Path, default=Path("evaluations"))
     evaluate.add_argument("--weights", type=Path, required=True, help="Trusted checkpoint from training")
-    evaluate.add_argument("--split", choices=("val", "test"), default="val")
+    evaluate.add_argument("--split", choices=("val", "test"), help="Evaluation split (LLVIP: test, FLIR-aligned: val)")
     args = parser.parse_args(argv)
 
     llvip = args.dataset == "llvip"
@@ -219,12 +219,20 @@ def main(argv=None):
     if training:
         if args.epochs is None:
             args.epochs = 100 if llvip else 200
-        if args.epochs < 1 or (args.stop_epoch is not None and not 1 <= args.stop_epoch <= args.epochs):
+        if args.epochs < 1:
+            parser.error("--epochs must be positive")
+        if llvip and args.stop_epoch is None:
+            if args.epochs < 37:
+                parser.error("LLVIP schedules shorter than 37 epochs require an explicit --stop-epoch")
+            args.stop_epoch = 37
+        if args.stop_epoch is not None and not 1 <= args.stop_epoch <= args.epochs:
             parser.error("--stop-epoch must be within the positive --epochs schedule")
         if not llvip and args.class_stats is None:
             parser.error("FLIR training requires --class-stats")
         paths = (args.teacher_rgb, args.teacher_ir, args.class_stats)
     else:
+        if args.split is None:
+            args.split = "test" if llvip else "val"
         paths = (args.weights,)
     for path in (args.data, *paths):
         if path is not None and not path.is_file():

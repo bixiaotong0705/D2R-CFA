@@ -10,6 +10,7 @@ from pathlib import Path
 from zipfile import ZipFile
 
 from PIL import Image
+import yaml
 
 
 FLIR_CLASSES = ("car", "person", "bicycle")
@@ -130,6 +131,10 @@ def main(argv=None):
                 counts = prepare_llvip(archive, label_archive, stage)
         else:
             counts = prepare_flir(archive, stage)
+        template = Path(__file__).resolve().parent / "configs" / f"{args.dataset}.yaml"
+        config = yaml.safe_load(template.read_text(encoding="utf-8"))
+        config["path"] = output.as_posix()
+        (stage / template.name).write_text(yaml.safe_dump(config, sort_keys=False), encoding="utf-8")
         stage.rename(output)
     print(f"Prepared {args.dataset} ({counts['train']} train, {counts['test']} holdout) at {output}")
 
