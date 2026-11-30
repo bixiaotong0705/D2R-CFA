@@ -23,56 +23,13 @@ python -m d2r_cfa.smoke --backend vendor/detector --fusion-source vendor/fusion 
 
 The synthetic check requires source dependencies and runs without image data or weights.
 
-## Datasets
-
-For each dataset, arrange matching visible and infrared files under `images/` and `images_ir/` with identical relative names and extensions. Keep matching text labels under `labels/`. Choose a dataset root with no directory name containing the string `images` above it, since the loader derives the infrared path from the visible path by substitution. Start with fresh image caches. The student receives six channels in RGB-then-IR order, three channels per modality.
-
-```text
-<dataset>/
-  images/{train,val,test}/
-  images_ir/{train,val,test}/
-  labels/{train,val,test}/
-```
-
-For FLIR-aligned and LLVIP, copy the matching template from `configs/` to `data/` and update its `path` to the absolute path of the prepared dataset. The YAML fields define which directories are used, so splits can share a physical directory when indicated below. DroneVehicle preparation writes its own YAML.
-
-### DroneVehicle
-
-Download the 17,990 training, 1,469 validation, and 8,980 test pairs. Dataset preparation removes the 100-pixel border on all four sides of the released 840 × 712 images to obtain paired 640 × 512 images. The supplied YOLO OBB label rows contain a class ID followed by four normalized corners in `x1 y1 x2 y2 x3 y3 x4 y4` order. The label spelling `feright_car` follows the published class IDs. [Train download (code `ngar`)](https://pan.baidu.com/s/1ptZCJ1mKYqFnMnsgqEyoGg) · [Validation download (code `jnj6`)](https://pan.baidu.com/s/1e6e9mESZecpME4IEdU8t3Q) · [Test download (code `tqwc`)](https://pan.baidu.com/s/1JlXO4jEUQgkR1Vco1hfKhg) · [Dataset instructions](https://github.com/VisDrone/DroneVehicle#dataset) · [YOLO label archive](https://pan.baidu.com/s/1NBDTPIgdlvnARiO_Uy8c-w?pwd=ir9b)
-
-Extract the three image archives before running the preparation command. Keep the YOLO label archive as a ZIP. The script finds the official visible and infrared folders within the extracted split directories, crops the raw images, and writes `dronevehicle.yaml` and `class-census.json` under `--output`.
-
-```bash
-python prepare_dronevehicle.py --train downloads/dronevehicle-train --val downloads/dronevehicle-val --test downloads/dronevehicle-test --label-archive downloads/labels.zip --output data/dronevehicle
-```
-
-The official validation set selects the checkpoint, and the separate test set is used for final evaluation. For an existing prepared layout, use `configs/dronevehicle.yaml` as a template and update `path`. `configs/dronevehicle-class-stats.json` records the training-label census used in the original run. If your labels differ, use the census produced by the preparation script. The digest hashes sorted POSIX paths relative to `labels/train/`, each encoded in UTF-8 and followed by a NUL byte and the raw SHA-256 digest of the corresponding label file.
-
-### FLIR-aligned
-
-Use the aligned release. `align/align_train.txt` and `align/align_validation.txt` define 4,129 training pairs and 1,013 publisher holdout pairs in the verified archive. The converter pairs `JPEGImages/<id>_RGB.jpg` with `JPEGImages/<id>_PreviewData.jpeg` under the shared name `<id>.jpg`. It reads the corresponding XML files, omits `dog` annotations, and writes normalized HBB rows (`class x_center y_center width height`) in class order `car`, `person`, `bicycle`. [Aligned release notes](https://github.com/CalayZhou/Multispectral-Pedestrian-Detection-Resource/issues/6) · [Aligned FLIR download](https://drive.google.com/file/d/1xHDMGl6HJZwtarNWkEV3T4O9X4ZQYz2Y/view)
-
-```bash
-python prepare_hbb.py --dataset flir-aligned --archive data/aligned.zip --output datasets/FLIR-aligned
-```
-
-Put the publisher holdout in the prepared `test/` directories. `configs/flir-aligned.yaml` exposes that holdout as `val` for the checkpoint selection protocol. Report results computed on these 1,013 pairs as selection-set validation. The published split provides no separate independent test set for this protocol.
-
-### LLVIP
-
-Use the aligned dataset. From the archive, map `LLVIP/visible/{train,test}` to `images/{train,test}` and `LLVIP/infrared/{train,test}` to `images_ir/{train,test}`. The dataset contains 12,025 training and 3,463 official test pairs. In the YOLO label archive, copy `LLVIP_Mul_labels/labels/train` to `labels/train/` and `LLVIP_Mul_labels/labels/val` to `labels/test/`. Labels are normalized HBB rows with `person` as class 0. [Official dataset download page](https://github.com/bupt-ai-cz/LLVIP/blob/main/download_dataset.md) · [Aligned LLVIP download](https://drive.google.com/file/d/1VTlT3Y7e1h-Zsne4zahjx5q0TK2ClMVv/view) · [YOLO label archive](https://pan.baidu.com/s/1NBDTPIgdlvnARiO_Uy8c-w?pwd=ir9b)
-
-```bash
-python prepare_hbb.py --dataset llvip --archive data/LLVIP.zip --label-archive data/labels.zip --output datasets/LLVIP
-```
-
-The fixed-epoch protocol uses all official training pairs and stops after epoch 37 of a 100-epoch schedule. `configs/llvip.yaml` points the validator's required `val` entry at the training images. Training skips validation in the fixed-epoch recipe, and only the subsequent evaluation reads the 3,463 official test pairs.
-
 ## Training and evaluation
+
+For input preparation, see `python prepare_dronevehicle.py --help` or `python prepare_hbb.py --help`. Dataset YAML templates are in `configs/`.
 
 Train one RGB teacher and one infrared teacher per dataset. For each teacher, prepare a single-modality dataset root that presents only the corresponding modality under `images/`, with matching `labels/`. Use a data YAML with `path`, `train`, `val`, `nc`, and `names`. Keep the same box format and class IDs as the paired dataset.
 
-For DroneVehicle, use the official train/validation split. For FLIR-aligned, use the publisher holdout to select the teacher checkpoints, as in the student run. For LLVIP, create an internal split from the official training pairs. The reference teachers use 10,684 training and 1,341 internal validation pairs, holding out whole groups by the first two digits of the filename. The reference teacher preparation removes the five zero-width annotations in training-domain files `020118`, `020236`, `090437`, `091180`, and `170350`.
+Select teacher checkpoints on the official validation split for DroneVehicle, the publisher holdout for FLIR-aligned, and a training-domain holdout for LLVIP.
 
 ```bash
 python train_teacher.py --task obb --data data/dronevehicle-rgb.yaml --name dronevehicle_rgb
@@ -107,3 +64,9 @@ LLVIP has one class, so the class weight is one and the pair term is zero. Evalu
 python -m d2r_cfa.hbb train --dataset llvip --data data/llvip.yaml --teacher-rgb teachers/llvip_rgb/weights/best.pt --teacher-ir teachers/llvip_ir/weights/best.pt --device 0 --epochs 100 --stop-epoch 37 --batch 2 --imgsz 1280 --workers 4 --project runs --name llvip
 python -m d2r_cfa.hbb evaluate --dataset llvip --data data/llvip.yaml --weights runs/llvip/weights/last.pt --split test --device 0 --imgsz 1280
 ```
+
+## Datasets
+
+- **DroneVehicle** [Images](https://github.com/VisDrone/DroneVehicle#dataset) · [YOLO labels](https://pan.baidu.com/s/1NBDTPIgdlvnARiO_Uy8c-w?pwd=ir9b)
+- **FLIR-aligned** [Aligned dataset](https://drive.google.com/file/d/1xHDMGl6HJZwtarNWkEV3T4O9X4ZQYz2Y/view)
+- **LLVIP** [Aligned dataset](https://github.com/bupt-ai-cz/LLVIP/blob/main/download_dataset.md) · [YOLO labels](https://pan.baidu.com/s/1NBDTPIgdlvnARiO_Uy8c-w?pwd=ir9b)
