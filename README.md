@@ -7,7 +7,7 @@ The repository contains the project integration and training code for DroneVehic
 ## Setup
 
 ```bash
-git clone --recurse-submodules https://github.com/bixiaotong0705/D2R-CFA.git
+git -c core.longpaths=true clone --recurse-submodules https://github.com/bixiaotong0705/D2R-CFA.git
 cd D2R-CFA
 python -m pip install torch==2.11.0 torchvision==0.26.0 --index-url https://download.pytorch.org/whl/cu128
 python -m pip install -r requirements.txt
@@ -15,7 +15,7 @@ python -m pip install -r requirements.txt
 
 Run the installation in an active Python virtual environment. The original DroneVehicle training used Linux, Python 3.10.20, PyTorch 2.11.0 with CUDA 12.8, and an NVIDIA RTX 5090. For a CPU check, use the `cpu` wheel index in place of `cu128`. [PyTorch installation commands](https://pytorch.org/get-started/previous-versions/#v2110)
 
-If you cloned without `--recurse-submodules`, run `git submodule update --init --recursive`. The `--backend`, `--fusion-source`, and `--sampling-source` arguments can point to existing checkouts of the pinned dependencies in place of `vendor/detector`, `vendor/fusion`, and `vendor/sampling`.
+The `core.longpaths` setting lets Git for Windows check out deep paths in the source dependencies. If you cloned without `--recurse-submodules`, run `git -c core.longpaths=true submodule update --init --recursive`. The `--backend`, `--fusion-source`, and `--sampling-source` arguments can point to existing checkouts of the pinned dependencies in place of `vendor/detector`, `vendor/fusion`, and `vendor/sampling`.
 
 ```bash
 python -m d2r_cfa.smoke --backend vendor/detector --fusion-source vendor/fusion --sampling-source vendor/sampling
