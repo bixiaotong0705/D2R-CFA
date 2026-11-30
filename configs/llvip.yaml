@@ -1,0 +1,8 @@
+path: /path/to/prepared/LLVIP
+train: images/train
+# Required placeholder for the fixed-epoch recipe, which skips validation.
+val: images/train
+test: images/test
+ch: 6
+nc: 1
+names: [person]

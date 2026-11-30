@@ -1,0 +1,7 @@
+path: /path/to/prepared/FLIR-aligned
+train: images/train
+# The publisher holdout is used for student checkpoint selection.
+val: images/test
+ch: 6
+nc: 3
+names: [car, person, bicycle]

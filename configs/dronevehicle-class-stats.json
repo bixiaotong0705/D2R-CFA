@@ -1,0 +1,15 @@
+{
+  "class_order": ["car", "truck", "feright_car", "bus", "van"],
+  "splits": {
+    "train": {
+      "label_tree_sha256": "613e010c2a35469c5cb06597942ae21a07d15870fd52dff3f1430e03c67d1d7e",
+      "classes": {
+        "car": {"targets": 270368},
+        "truck": {"targets": 15834},
+        "feright_car": {"targets": 11196},
+        "bus": {"targets": 11334},
+        "van": {"targets": 7701}
+      }
+    }
+  }
+}

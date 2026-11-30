@@ -1,0 +1,9 @@
+[submodule "detector"]
+	path = vendor/detector
+	url = https://github.com/Zhao-Tian-yi/M2D-LIF.git
+[submodule "fusion"]
+	path = vendor/fusion
+	url = https://github.com/Yooyoo95/CMFADet.git
+[submodule "sampling"]
+	path = vendor/sampling
+	url = https://github.com/tiny-smart/dysample.git

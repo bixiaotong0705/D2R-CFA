@@ -1,0 +1,5 @@
+{
+  "class_order": ["car", "person", "bicycle"],
+  "targets": [20606, 8987, 2566],
+  "competitor": [1, 0, -1]
+}

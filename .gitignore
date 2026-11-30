@@ -1,0 +1,17 @@
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+.env
+/data/
+/datasets/
+/downloads/
+/weights/
+/teachers/
+/runs/
+/evaluations/
+*.pt
+*.pth
+*.ckpt
+*.onnx
+*.cache

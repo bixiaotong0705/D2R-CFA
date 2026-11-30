@@ -1,0 +1,7 @@
+path: /path/to/prepared/DroneVehicle
+train: images/train
+val: images/val
+test: images/test
+ch: 6
+nc: 5
+names: [car, truck, feright_car, bus, van]
