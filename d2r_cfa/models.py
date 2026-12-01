@@ -94,7 +94,7 @@ class LateralFusion(nn.Module):
 
 def build_model(
     backend=BACKEND, fusion_source=FUSION_SOURCE, sampling_source=SAMPLING_SOURCE,
-    *, task="obb", classes=5, verbose=False,
+    *, task="obb", classes=5, calf=True, dcsa=True, verbose=False,
 ):
     configure_backend(backend, fusion_source, sampling_source)
     from ultralytics.nn.tasks import DetectionModel, OBBModel
@@ -112,19 +112,17 @@ def build_model(
     config.update(nc=classes, ch=6, scale="m")
     model = model_type(cfg=config, ch=6, nc=classes, verbose=verbose)
 
-    resampler = sys.modules[_SAMPLING_MODULE].DySample
+    replacements = []
     with torch.random.fork_rng(devices=[]):
-        torch.manual_seed(1000)
-        lateral_p3 = LateralFusion(192)
-        lateral_p4 = LateralFusion(384)
-        torch.manual_seed(2000)
-        cross_scale = resampler(384, scale=2, style="lp", groups=4)
+        if calf:
+            torch.manual_seed(1000)
+            replacements.extend(((13, "Add", LateralFusion(192)), (18, "Add", LateralFusion(384))))
+        if dcsa:
+            torch.manual_seed(2000)
+            resampler = sys.modules[_SAMPLING_MODULE].DySample
+            replacements.append((28, "Upsample", resampler(384, scale=2, style="lp", groups=4)))
 
-    for index, expected, module in (
-        (13, "Add", lateral_p3),
-        (18, "Add", lateral_p4),
-        (28, "Upsample", cross_scale),
-    ):
+    for index, expected, module in replacements:
         old = model.model[index]
         if type(old).__name__ != expected:
             raise RuntimeError(f"Unexpected layer {index} in {config_path}: {type(old).__name__}")
@@ -133,3 +131,27 @@ def build_model(
         module.np = sum(parameter.numel() for parameter in module.parameters())
         model.model[index] = module
     return model
+
+
+def build_donor(backend=BACKEND, fusion_source=FUSION_SOURCE, sampling_source=SAMPLING_SOURCE):
+    """Build the upstream illumination-fusion reference with the matched initial state."""
+    control = build_model(backend, fusion_source, sampling_source, calf=False, dcsa=False)
+    from ultralytics.nn.tasks import OBBModel
+
+    path = Path(backend) / "model_yaml_obb" / "yolov8_LIF_obb.yaml"
+    config = yaml.safe_load(path.read_text(encoding="utf-8"))
+    config.update(nc=5, ch=6, scale="m")
+    with torch.random.fork_rng(devices=[]):
+        torch.manual_seed(0)
+        donor = OBBModel(cfg=config, ch=6, nc=5, verbose=False)
+
+    for index, source in enumerate(control.model):
+        target = donor.model[index + (index >= 2)]
+        if type(source).__name__ == "Add":
+            if type(target).__name__ != "LIFAdd" or source.state_dict() or target.state_dict():
+                raise ValueError(f"Unexpected upstream fusion layer at index {index}")
+        else:
+            if type(target) is not type(source):
+                raise ValueError(f"Upstream donor layer at index {index} does not match the control")
+            target.load_state_dict(source.state_dict(), strict=True)
+    return donor

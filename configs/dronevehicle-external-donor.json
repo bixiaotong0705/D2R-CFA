@@ -1,0 +1,9 @@
+{
+  "archive": "B3",
+  "calf": false,
+  "dcsa": false,
+  "dtfd": true,
+  "iclr": false,
+  "workers": 4,
+  "family": "upstream-lif"
+}

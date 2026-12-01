@@ -4,8 +4,10 @@ import argparse
 import hashlib
 import json
 import os
+from contextlib import ExitStack, contextmanager
 from functools import partial
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
 from .models import BACKEND, FUSION_SOURCE, SAMPLING_SOURCE, build_model, configure_backend
@@ -37,14 +39,35 @@ def _names(model_names):
     return tuple(model_names.values() if isinstance(model_names, dict) else model_names)
 
 
+@contextmanager
+def _without_validation_plots(validator):
+    native_print = validator.print_results
+
+    def print_results():
+        validator.args.plots = False
+        return native_print()
+
+    # The pinned validation loop otherwise plots even when plots=False.
+    with (
+        patch.object(validator, "plot_val_samples"),
+        patch.object(validator, "plot_predictions"),
+        patch.object(validator, "print_results", print_results),
+    ):
+        yield
+
+
 def _train(args, output):
     os.environ.setdefault("CUBLAS_WORKSPACE_CONFIG", ":4096:8")
     import torch
+    from torch import distributed as dist
     from ultralytics.data import utils as data_utils
     from ultralytics.engine import trainer as engine
     from ultralytics.models.yolo.detect import DetectionTrainer
     from ultralytics.utils import checks
+    from ultralytics.utils.torch_utils import de_parallel
 
+    from .eval_metrics import evaluation_details
+    from .hbb_ddp import student_only_parallel, synchronize_projections
     from .losses import PairDiscriminationBCE
 
     names = CLASS_NAMES[args.dataset]
@@ -63,11 +86,15 @@ def _train(args, output):
             raise ValueError(f"Expected a matching single-modality horizontal-box teacher at {path}")
         teacher_models[key] = teacher.float().eval().requires_grad_(False)
 
-    original_kd_loss = engine.Multimodal_Distillation_loss.get_loss
+    distillation_type = engine.Multimodal_Distillation_loss
+    native_init, native_loss = distillation_type.__init__, distillation_type.get_loss
 
-    def device_aware_kd_loss(distillation):
+    def initialize_distillation(distillation, student_model, *args, **kwargs):
+        native_init(distillation, de_parallel(student_model), *args, **kwargs)
+
+    def device_aware_loss(distillation):
         distillation.device = distillation.student_outputs_rgb[0].device
-        return original_kd_loss(distillation)
+        return native_loss(distillation)
 
     class Trainer(DetectionTrainer):
         def get_model(self, cfg=None, weights=None, verbose=True):
@@ -92,12 +119,41 @@ def _train(args, output):
         def validate(self):
             if args.stop_epoch is not None:
                 return {}, 0.0
-            # The pinned validator plots its first batches even with plots=False.
-            with (
-                patch.object(self.validator, "plot_val_samples"),
-                patch.object(self.validator, "plot_predictions"),
-            ):
-                return super().validate()
+            if args.distributed:
+                torch.cuda.empty_cache()
+            try:
+                with _without_validation_plots(self.validator):
+                    metrics, fitness = super().validate()
+                report = {
+                    "epoch": self.epoch + 1,
+                    "fitness": float(fitness),
+                    "split": "val",
+                    "images": self.validator.seen,
+                    "batch": self.test_loader.batch_size,
+                    "half": self.validator.args.half,
+                    "rect": self.test_loader.dataset.rect,
+                    "metrics": {key: float(value) for key, value in metrics.items()},
+                    **evaluation_details(self.validator, overlap="iou"),
+                }
+                with (self.save_dir / "validation-details.jsonl").open("a", encoding="utf-8") as stream:
+                    stream.write(json.dumps(report) + "\n")
+                return metrics, fitness
+            finally:
+                if args.distributed:
+                    torch.cuda.empty_cache()
+
+        def save_model(self):
+            last, best = self.last, self.best
+            self.last, self.best = last.with_suffix(".partial"), best.with_suffix(".partial")
+            try:
+                super().save_model()
+                if self.best_fitness == self.fitness:
+                    self.best.replace(best)
+                self.last.replace(last)
+            finally:
+                self.last, self.best = last, best
+                if args.distributed:
+                    torch.cuda.empty_cache()
 
         def final_eval(self):
             # The evaluation command scores the selected checkpoint separately.
@@ -105,10 +161,13 @@ def _train(args, output):
 
     def prepare_training(trainer):
         torch.use_deterministic_algorithms(True)
+        if args.distributed:
+            synchronize_projections(trainer)
         trainer.distillation_loss.requires_grad_(False)
-        criterion = trainer.model.init_criterion()
+        student = de_parallel(trainer.model)
+        criterion = student.init_criterion()
         criterion.bce = PairDiscriminationBCE(weights, competitors=competitors).to(trainer.device)
-        trainer.model.criterion = criterion
+        student.criterion = criterion
         if args.stop_epoch is not None:
             trainer.metrics, trainer.fitness, trainer.best_fitness = {}, 0.0, 1.0
 
@@ -119,7 +178,7 @@ def _train(args, output):
     model_yaml = args.backend / "model_yaml" / "yolov8_naive_add.yaml"
     overrides = dict(
         model=str(model_yaml.resolve()), data=str(args.data.resolve()), task="detect", ch=6,
-        project=str(output.parent), name=output.name, exist_ok=False, imgsz=args.imgsz,
+        project=str(output.parent), name=output.name, exist_ok=args.distributed, imgsz=args.imgsz,
         batch=args.batch, epochs=args.epochs, workers=args.workers, device=args.device,
         seed=0, deterministic=True, amp=False, rect=False, optimizer="auto", lr0=0.001,
         augment=args.dataset == "llvip", pretrained=False, plots=False, patience=0,
@@ -127,16 +186,23 @@ def _train(args, output):
         Distillation="MultiDistillation", distill_weight=0.8, loss_type="CWD", online=False,
         **teacher_models,
     )
-    with (
-        patch.object(data_utils, "check_font", return_value=None),
-        patch.object(checks, "check_pip_update_available", return_value=False),
-        patch.object(engine.Multimodal_Distillation_loss, "get_loss", device_aware_kd_loss),
-    ):
-        trainer = Trainer(overrides=overrides)
-        trainer.add_callback("on_train_start", prepare_training)
-        if args.stop_epoch is not None:
-            trainer.add_callback("on_fit_epoch_end", stop_after_epoch)
-        trainer.train()
+    try:
+        with ExitStack() as patches:
+            patches.enter_context(patch.object(data_utils, "check_font", return_value=None))
+            patches.enter_context(patch.object(checks, "check_pip_update_available", return_value=False))
+            patches.enter_context(patch.object(distillation_type, "get_loss", device_aware_loss))
+            if args.distributed:
+                teachers = tuple(teacher_models.values())
+                patches.enter_context(patch.object(engine, "nn", student_only_parallel(teachers)))
+                patches.enter_context(patch.object(distillation_type, "__init__", initialize_distillation))
+            trainer = Trainer(overrides=overrides)
+            trainer.add_callback("on_train_start", prepare_training)
+            if args.stop_epoch is not None:
+                trainer.add_callback("on_fit_epoch_end", stop_after_epoch)
+            trainer.train()
+    finally:
+        if args.distributed and dist.is_initialized():
+            dist.destroy_process_group()
 
 
 def _evaluate(args, output):
@@ -145,6 +211,8 @@ def _evaluate(args, output):
     from ultralytics.engine import validator as engine
     from ultralytics.models.yolo.detect import DetectionValidator
 
+    from .eval_metrics import evaluation_details
+
     with args.weights.open("rb") as stream:
         digest = hashlib.sha256()
         for chunk in iter(lambda: stream.read(1024 * 1024), b""):
@@ -152,31 +220,64 @@ def _evaluate(args, output):
         stream.seek(0)
         checkpoint = torch.load(stream, map_location="cpu", weights_only=False)
     model = (checkpoint.get("ema") or checkpoint["model"]).float().eval().requires_grad_(False)
+    checkpoint_epoch = checkpoint.get("epoch", -1)
     if _names(model.names) != CLASS_NAMES[args.dataset] or type(model.model[-1]).__name__ != "Detect":
         raise ValueError(f"Expected a {args.dataset} horizontal-box detector checkpoint")
     options = dict(
         data=str(args.data.resolve()), device=args.device, task="detect", ch=6,
         mode="val", split=args.split, imgsz=args.imgsz, batch=args.batch, workers=args.workers,
-        rect=True, half=False, conf=0.25, iou=0.70, max_det=300, plots=False, augment=False,
+        rect=True, half=args.half, conf=0.25, iou=0.70, max_det=300, plots=False, augment=False,
     )
-    validator = DetectionValidator(args=options, save_dir=output)
+    validator_type = DetectionValidator
+    if args.edge_vote:
+        from .llvip_vote import EdgeVoteValidator
+
+        validator_type = EdgeVoteValidator
+    validator = validator_type(args=options, save_dir=output)
     with (
         patch.object(data_utils, "check_font", return_value=None),
         patch.object(engine, "AutoBackend", partial(engine.AutoBackend, fuse=False)),
-        patch.object(validator, "plot_val_samples"),
-        patch.object(validator, "plot_predictions"),
+        _without_validation_plots(validator),
     ):
         metrics = validator(model=model)
     report = {
         "dataset": args.dataset,
         "checkpoint_sha256": digest.hexdigest(),
+        "checkpoint_epoch": checkpoint_epoch + 1 if checkpoint_epoch >= 0 else None,
         "split": args.split,
         "images": validator.seen,
         "parameters": sum(parameter.numel() for parameter in model.parameters()),
+        "postprocessing": "four-edge vote" if args.edge_vote else "native NMS",
         "options": options,
         "metrics": {key: float(value) for key, value in metrics.items()},
+        **evaluation_details(validator, overlap="iou"),
     }
     (output / "metrics.json").write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
+
+
+def _distributed_rank(parser, args):
+    devices = args.device.split(",")
+    if len(devices) == 1:
+        if args.device != "cpu" and not args.device.isdecimal():
+            parser.error("--device must be a CUDA index, cpu, or two CUDA indices for FLIR training")
+        if "LOCAL_RANK" in os.environ:
+            parser.error("Launch single-device training or evaluation directly with python")
+        return -1
+
+    if args.command != "train" or args.dataset != "flir-aligned":
+        parser.error("Two-device training is supported for FLIR-aligned only")
+    if len(devices) != 2 or not all(device.isdecimal() for device in devices) or len(set(map(int, devices))) != 2:
+        parser.error("Specify two distinct CUDA indices with --device, such as 0,1")
+    rank = os.environ.get("RANK")
+    if os.environ.get("WORLD_SIZE") != "2" or rank not in {"0", "1"} or os.environ.get("LOCAL_RANK") != rank:
+        parser.error("Launch two-device training with torchrun --standalone --nproc-per-node=2")
+    if args.batch % 2:
+        parser.error("The global --batch must be divisible by two for FLIR-aligned DDP")
+    from torch.distributed import is_nccl_available
+
+    if not is_nccl_available():
+        parser.error("FLIR-aligned DDP requires PyTorch with NCCL support")
+    return int(rank)
 
 
 def main(argv=None):
@@ -190,7 +291,7 @@ def main(argv=None):
         command.add_argument("--backend", type=Path, default=BACKEND)
         command.add_argument("--fusion-source", type=Path, default=FUSION_SOURCE)
         command.add_argument("--sampling-source", type=Path, default=SAMPLING_SOURCE)
-        command.add_argument("--device", default="0", help="A single CUDA index or cpu")
+        command.add_argument("--device", default="0", help="CUDA index, cpu, or two CUDA indices for FLIR training")
         command.add_argument("--imgsz", type=int)
         command.add_argument("--batch", type=int)
         command.add_argument("--workers", type=int, default=0)
@@ -204,18 +305,20 @@ def main(argv=None):
     evaluate.add_argument("--project", type=Path, default=Path("evaluations"))
     evaluate.add_argument("--weights", type=Path, required=True, help="Trusted checkpoint from training")
     evaluate.add_argument("--split", choices=("val", "test"), help="Evaluation split (LLVIP: test, FLIR-aligned: val)")
+    evaluate.add_argument("--edge-vote", action="store_true", help="Refine LLVIP box edges from the same model outputs")
+    evaluate.add_argument("--half", action="store_true", help="Use FP16 inference for FLIR-aligned evaluation on CUDA")
     args = parser.parse_args(argv)
 
     llvip = args.dataset == "llvip"
     training = args.command == "train"
-    if args.device != "cpu" and not args.device.isdecimal():
-        parser.error("--device must be a single CUDA index or cpu")
     if args.imgsz is None:
         args.imgsz = 1280 if llvip else 640
     if args.batch is None:
         args.batch = (2 if llvip else 8) if training else 1
     if args.imgsz < 1 or args.batch < 1 or args.workers < 0:
         parser.error("--imgsz and --batch must be positive and --workers nonnegative")
+    rank = _distributed_rank(parser, args)
+    args.distributed = rank >= 0
     if training:
         if args.epochs is None:
             args.epochs = 100 if llvip else 200
@@ -233,19 +336,32 @@ def main(argv=None):
     else:
         if args.split is None:
             args.split = "test" if llvip else "val"
+        if args.edge_vote and (not llvip or args.batch != 1):
+            parser.error("--edge-vote requires LLVIP evaluation with --batch 1")
+        if args.half and (llvip or args.device == "cpu"):
+            parser.error("--half requires FLIR-aligned evaluation on CUDA")
         paths = (args.weights,)
     for path in (args.data, *paths):
         if path is not None and not path.is_file():
             parser.error(f"File not found: {path}")
     output = (args.project / (args.name or args.dataset)).resolve()
-    if output.exists():
+    if rank <= 0 and output.exists():
         parser.error(f"Output directory already exists: {output}")
 
-    configure_backend(args.backend, args.fusion_source, args.sampling_source)
-    if training:
-        _train(args, output)
-    else:
-        _evaluate(args, output)
+    with ExitStack() as runtime:
+        if args.distributed and not os.environ.get("YOLO_CONFIG_DIR"):
+            settings = runtime.enter_context(TemporaryDirectory(prefix=f"d2r-cfa-rank-{rank}-"))
+            runtime.enter_context(patch.dict(os.environ, {"YOLO_CONFIG_DIR": settings}))
+        configure_backend(args.backend, args.fusion_source, args.sampling_source)
+        if rank == 0:
+            try:
+                output.mkdir(parents=True, exist_ok=False)
+            except FileExistsError:
+                parser.error(f"Output directory already exists: {output}")
+        if training:
+            _train(args, output)
+        else:
+            _evaluate(args, output)
 
 
 if __name__ == "__main__":

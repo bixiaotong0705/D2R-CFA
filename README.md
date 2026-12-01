@@ -2,7 +2,7 @@
 
 D2R-CFA detects objects in paired visible and infrared images. Channel-adaptive lateral fusion (CALF) combines the two streams at P3 and P4, with addition at P5. Dynamic cross-scale aggregation (DCSA) resamples P4 features before merging them with P3. During training, dual-teacher feature distillation (DTFD) supervises the pre-fusion features and inter-class logit ranking (ICLR) reweights matched classes and ranks selected competitors.
 
-The repository contains the project integration and training code for DroneVehicle oriented bounding boxes (OBB) and FLIR-aligned and LLVIP horizontal bounding boxes (HBB). Git submodules pin the three upstream source dependencies. Obtain datasets and checkpoints separately. [Third-party notices](THIRD_PARTY_NOTICES.md)
+The repository contains the project integration and training code for DroneVehicle oriented bounding boxes (OBB) and FLIR-aligned and LLVIP horizontal bounding boxes (HBB). Git submodules pin the three upstream source dependencies. Obtain datasets and checkpoints separately. [Reproduction guide](REPRODUCE.md) · [Third-party notices](THIRD_PARTY_NOTICES.md)
 
 ## Setup
 
@@ -48,7 +48,7 @@ python evaluate.py --data data/dronevehicle/dronevehicle.yaml --weights runs/dro
 
 The score constraint uses the reciprocal `car`/`person` pair, selected from the sum of the two off-diagonal confusion counts on the training set of the fixed additive-fusion control. `bicycle` has no competing class. Keep these choices fixed when evaluating on the publisher holdout.
 
-The release command runs on one GPU. The recorded benchmark run used two GPUs and a global batch size of eight.
+The following commands use one GPU. The [reproduction guide](REPRODUCE.md#flir-aligned) gives the two-GPU benchmark entry point.
 
 ```bash
 python -m d2r_cfa.hbb train --dataset flir-aligned --data data/flir-aligned/flir-aligned.yaml --teacher-rgb teachers/flir_rgb/weights/best.pt --teacher-ir teachers/flir_ir/weights/best.pt --class-stats configs/flir-class-stats.json --device 0 --epochs 200 --batch 8 --imgsz 640 --project runs --name flir-aligned

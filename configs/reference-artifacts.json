@@ -1,0 +1,296 @@
+{
+  "schema_version": 1,
+  "metric_units": "percent",
+  "description": "Historical reference identities. The listed model and calibration files are separate from this source repository.",
+  "teachers": {
+    "dronevehicle": {
+      "rgb": {
+        "epoch": 187,
+        "sha256": "a6bda81f8a0d44019113e47a5fef31bbbdaef4cb821af95ec5d4b52da39dd81e"
+      },
+      "ir": {
+        "epoch": 159,
+        "sha256": "6e28b3d9843ed778477515173965c8471b70c419cf5b554f7b7b9de038bb92e5"
+      }
+    },
+    "flir-aligned": {
+      "rgb": {
+        "epoch": 104,
+        "sha256": "1a48c129627b67d7ecde3003ba587dd599ed949c3c7206565acc810131d5eb68"
+      },
+      "ir": {
+        "epoch": 82,
+        "sha256": "339c82c7f27e1a6158b9a15d8d37d358692e79314d385dc31c5c38f9e03c04ac"
+      }
+    },
+    "llvip": {
+      "rgb": {
+        "epoch": 43,
+        "sha256": "eef9d9569f0cf7879d2a0c2411229fbf8a68a1b900aef38f4c8a5e930ce2f20d"
+      },
+      "ir": {
+        "epoch": 45,
+        "sha256": "2f2b56e149114254e07a6e685948f0cbe38a09968e2e138e922e32ba7e03b22b"
+      }
+    }
+  },
+  "dronevehicle": {
+    "scope": "Official-val-selected parents, matched refit on official train, corrected results on full official val and test.",
+    "training_label_tree_sha256": "613e010c2a35469c5cb06597942ae21a07d15870fd52dff3f1430e03c67d1d7e",
+    "refit_schedule_sha256": "0d245304258255e4570cc722b68dac5e16bb0f75a0c80d74f21ab206f9a3381d",
+    "refit_panel_sha256": "9ffc2f33bb77cfbfff2e37ccbc0a11de6fd94ece9ffc49fd94f3d69aecf76ad2",
+    "refit_donor_checkpoint_sha256": "59a482934f9a30ff90f812729d44ef0d76e02c596509d014efe3d20e6c1259d2",
+    "refit_donor_prediction_archive_sha256": "8d04a2774871bb83a58e5bb773d0fef1e30d9a251c7e94b9b45ba64522a6d331",
+    "native_full_test": {
+      "pairs": 8980,
+      "ground_truth": 159618,
+      "imgsz": 640,
+      "batch": 1,
+      "inference_precision": "fp32",
+      "mAP50": 80.644504,
+      "mAP50_95": 66.773717
+    },
+    "ablation_paired": [
+      {
+        "case": 1,
+        "variant": "base",
+        "parent_epoch": 173,
+        "parent_sha256": "98e720d3ec8c2fd35fd9c01b43bc41e71bee462ed87a37e3714a542a1525dda3",
+        "joint_head_sha256": "6a7e6c111113a9db64bab55624948ab61962de4e3f8c9f1e9afb32cd0c148581",
+        "mAP50": 85.278609,
+        "mAP50_95": 71.378995,
+        "mAP75": 82.763416,
+        "mAP90": 47.265988,
+        "precision": 82.431475,
+        "recall": 81.126682,
+        "f1": 81.754995
+      },
+      {
+        "case": 2,
+        "variant": "dtfd",
+        "parent_epoch": 161,
+        "parent_sha256": "99421af923d0ad11d1ec4187501555eb4680df1cc100cb0f6af49e839101af77",
+        "joint_head_sha256": "15a7723060c425a673934ad896cf965f1b834941c80343c6f8bbd78e2dd5fe52",
+        "mAP50": 84.664515,
+        "mAP50_95": 70.879975,
+        "mAP75": 82.046866,
+        "mAP90": 47.544833,
+        "precision": 82.4066,
+        "recall": 80.97114,
+        "f1": 81.615275
+      },
+      {
+        "case": 3,
+        "variant": "calf",
+        "parent_epoch": 184,
+        "parent_sha256": "77168b370f5d4905c98ed90c274a27dd925e9f35cf1a55b57dacb3e0bf48cb68",
+        "joint_head_sha256": "814358685a0cb56f399be97fb81e1c809281392d38130ee36f84a05d45bcec29",
+        "mAP50": 84.084074,
+        "mAP50_95": 70.613616,
+        "mAP75": 81.875288,
+        "mAP90": 47.786949,
+        "precision": 84.116353,
+        "recall": 78.802954,
+        "f1": 81.282305
+      },
+      {
+        "case": 4,
+        "variant": "dcsa",
+        "parent_epoch": 162,
+        "parent_sha256": "237ed8b5e43a8548eae47e2310a296deab69a63755b18521fa04f7b69668f07b",
+        "joint_head_sha256": "e8af7056f95cb0da4813d8aa9a94bb437f3de256d14cb44c6bca54546d7add67",
+        "mAP50": 85.006046,
+        "mAP50_95": 71.110367,
+        "mAP75": 82.510345,
+        "mAP90": 47.215726,
+        "precision": 82.711569,
+        "recall": 81.169992,
+        "f1": 81.903866
+      },
+      {
+        "case": 5,
+        "variant": "iclr",
+        "parent_epoch": 163,
+        "parent_sha256": "ee4439754238bf559b78830722fc934ea84a1249ecf55ad918d1d1d81e408b72",
+        "joint_head_sha256": "bc2a2d96f2184228fbc08c834db7673c19033fcdd2de857bf4ad9ac3eab8ae0a",
+        "mAP50": 85.429452,
+        "mAP50_95": 71.564578,
+        "mAP75": 82.861793,
+        "mAP90": 47.792047,
+        "precision": 80.535433,
+        "recall": 83.715075,
+        "f1": 82.0781
+      },
+      {
+        "case": 6,
+        "variant": "calf-dcsa",
+        "parent_epoch": 158,
+        "parent_sha256": "282b09002a6d245defb2b8a8fc0d7545cb0d4b673bf67f273a4d1bf601925506",
+        "joint_head_sha256": "af2a0fb957419f83a8588c89187d6a9d32637fb6bbdd03104d21e19b451c9072",
+        "mAP50": 84.805222,
+        "mAP50_95": 70.999666,
+        "mAP75": 82.393026,
+        "mAP90": 46.692794,
+        "precision": 81.815268,
+        "recall": 82.141046,
+        "f1": 81.946231
+      },
+      {
+        "case": 7,
+        "variant": "calf-dcsa-dtfd",
+        "parent_epoch": 163,
+        "parent_sha256": "26880094060fc26165b171023413ed22c1283a1171eae13bd39057261c30e9ac",
+        "joint_head_sha256": "545ec8fa57df05eda21789e3042464f4ced16648deea088fd63abe4ab1e9aad7",
+        "mAP50": 85.681988,
+        "mAP50_95": 71.995807,
+        "mAP75": 83.23492,
+        "mAP90": 48.49051,
+        "precision": 82.64745,
+        "recall": 82.636414,
+        "f1": 82.617243
+      },
+      {
+        "case": 8,
+        "variant": "full",
+        "parent_epoch": 169,
+        "parent_sha256": "4e3255c4a7dbb25a428f024c10784a45348fda8ff104434e060c8235f950b2ce",
+        "joint_head_sha256": "4cd2b5646b08ee706b637d00510915871f323dd6907d24f3822a0a752254dc8e",
+        "mAP50": 86.489701,
+        "mAP50_95": 73.001435,
+        "mAP75": 84.177018,
+        "mAP90": 51.528355,
+        "precision": 83.982797,
+        "recall": 82.812013,
+        "f1": 83.361946
+      }
+    ],
+    "ablation_single_modality": [
+      {
+        "modality": "rgb",
+        "parent_epoch": 187,
+        "parent_sha256": "a6bda81f8a0d44019113e47a5fef31bbbdaef4cb821af95ec5d4b52da39dd81e",
+        "joint_head_sha256": "89fdabf5561cd84f36c63c39a1585c9cb2c03072ee58430c09ffd0bd4728ba7c",
+        "mAP50": 68.895271,
+        "mAP50_95": 46.661799,
+        "mAP75": 57.053892,
+        "mAP90": 7.231239,
+        "precision": 72.991857,
+        "recall": 61.892108,
+        "f1": 66.274406
+      },
+      {
+        "modality": "ir",
+        "parent_epoch": 159,
+        "parent_sha256": "6e28b3d9843ed778477515173965c8471b70c419cf5b554f7b7b9de038bb92e5",
+        "joint_head_sha256": "2f7fb6001dc3f3fe4aacb822ab9208ea217eb10e876cd13d21a6217f89241f60",
+        "mAP50": 74.824607,
+        "mAP50_95": 54.939259,
+        "mAP75": 70.263566,
+        "mAP90": 13.067256,
+        "precision": 74.090656,
+        "recall": 72.223376,
+        "f1": 72.419143
+      }
+    ],
+    "comparison_input_sha256": {
+      "first_stage_detector": "27c9a4c2ace8104347b2d08d4d669accb09ba0518546f4f430ccdb475374fd18",
+      "second_stage_head": "4cd2b5646b08ee706b637d00510915871f323dd6907d24f3822a0a752254dc8e",
+      "center_quality_model": "9bf071795ee0df9d80c07ee82ca86fd5d8df9410b6f481cae178ead9f496211c",
+      "local_size_regression": "70cce1b05cb705251cf31fcf15d59857d2e09cce7b7075a5d9549940e3f25eb0",
+      "factorized_score_model": "c6b5e56874543bcbf8c199c825afcadb614f4eeaa7db0cc5c44c58853f3f2eb6",
+      "later_axis_residual_model": "4dc375499f520368cc0835080c0b6859c41adb192044ec5b0e3b4e184c807d7c"
+    },
+    "comparison_joint": {
+      "val": {
+        "pairs": 1469,
+        "ground_truth": 24490,
+        "mAP50": 86.605423,
+        "mAP50_95": 73.565786,
+        "mAP75": 84.306789,
+        "mAP90": 53.952337,
+        "precision": 84.709743,
+        "recall": 81.957233,
+        "f1": 83.282439
+      },
+      "test": {
+        "pairs": 8980,
+        "ground_truth": 159618,
+        "mAP50": 81.405894,
+        "mAP50_95": 67.844861,
+        "mAP75": 77.853465,
+        "mAP90": 46.717601,
+        "precision": 80.526039,
+        "recall": 78.363924,
+        "f1": 79.353033
+      }
+    },
+    "comparison_axis_residual": {
+      "val": {
+        "pairs": 1469,
+        "ground_truth": 24490,
+        "mAP50": 86.599396,
+        "mAP50_95": 73.702326,
+        "mAP75": 84.27136,
+        "mAP90": 54.415402,
+        "precision": 84.709743,
+        "recall": 81.957233,
+        "f1": 83.282439
+      },
+      "test": {
+        "pairs": 8980,
+        "ground_truth": 159618,
+        "mAP50": 81.399316,
+        "mAP50_95": 67.956785,
+        "mAP75": 77.850153,
+        "mAP90": 47.293118,
+        "precision": 80.522749,
+        "recall": 78.360739,
+        "f1": 79.349796
+      }
+    },
+    "ablation_split": {
+      "name": "official val",
+      "pairs": 1469,
+      "ground_truth": 24490,
+      "imgsz": 640,
+      "batch": 1,
+      "inference_precision": "fp32"
+    }
+  },
+  "flir_aligned": {
+    "scope": "Epoch validation at the publisher checkpoint-selection holdout.",
+    "epoch": 51,
+    "checkpoint_sha256": "2378581734075de2c0ebc7d458471146d71006da17e813aec3f75fbbaf257b6f",
+    "pairs": 1013,
+    "ground_truth": 8588,
+    "imgsz": 640,
+    "batch": 8,
+    "inference_precision": "fp16",
+    "precision": 76.011542,
+    "mAP50": 76.769702,
+    "mAP50_95": 44.365347,
+    "mAP75": 43.148532,
+    "mAP90": 9.835784,
+    "recall": 69.233258,
+    "f1": 72.321932
+  },
+  "llvip": {
+    "scope": "Official test with one fixed full-train student. Edge-vote option shares that checkpoint.",
+    "epoch": 37,
+    "schedule_epochs": 100,
+    "checkpoint_sha256": "a5b73b4a8dc5610a02246aaedba2af15414faecca97099a74c09388e586911bb",
+    "pairs": 3463,
+    "ground_truth": 8302,
+    "imgsz": 1280,
+    "batch": 1,
+    "inference_precision": "fp32",
+    "native": {
+      "mAP50": 95.540397,
+      "mAP50_95": 69.301912
+    },
+    "edge_vote": {
+      "mAP50": 95.53286,
+      "mAP50_95": 69.365435
+    }
+  }
+}

@@ -1,0 +1,10 @@
+{
+  "base": {"archive": "B0", "calf": false, "dcsa": false, "dtfd": false, "iclr": false, "workers": 4},
+  "dtfd": {"archive": "B2", "calf": false, "dcsa": false, "dtfd": true, "iclr": false, "workers": 4},
+  "calf": {"archive": "N1", "calf": true, "dcsa": false, "dtfd": false, "iclr": false, "workers": 4},
+  "dcsa": {"archive": "N2", "calf": false, "dcsa": true, "dtfd": false, "iclr": false, "workers": 4},
+  "iclr": {"archive": "W3", "calf": false, "dcsa": false, "dtfd": false, "iclr": true, "workers": 4},
+  "calf-dcsa": {"archive": "N3", "calf": true, "dcsa": true, "dtfd": false, "iclr": false, "workers": 4},
+  "calf-dcsa-dtfd": {"archive": "N4", "calf": true, "dcsa": true, "dtfd": true, "iclr": false, "workers": 4},
+  "full": {"archive": "N4_W3", "calf": true, "dcsa": true, "dtfd": true, "iclr": true, "workers": 0}
+}

@@ -1,4 +1,4 @@
-"""Evaluate a trusted D2R-CFA DroneVehicle checkpoint with one FP32 forward per pair."""
+"""Evaluate a trusted DroneVehicle checkpoint with one forward per pair."""
 
 import argparse
 import functools
@@ -24,11 +24,17 @@ def main(argv: Sequence[str] | None = None) -> None:
     parser.add_argument("--imgsz", type=int, default=640)
     parser.add_argument("--batch", type=int, default=1)
     parser.add_argument("--workers", type=int, default=0)
+    parser.add_argument("--half", action="store_true", help="Use the historical CUDA FP16 evaluation mode")
+    parser.add_argument("--modality", choices=("paired", "rgb", "ir"), help="Select the input for an untagged checkpoint")
     parser.add_argument("--project", type=Path, default=Path("evaluations"))
     parser.add_argument("--name", default="dronevehicle")
     args = parser.parse_args(argv)
     if args.device != "cpu" and not args.device.isdecimal():
         parser.error("--device must be a single CUDA index or cpu")
+    if args.device == "cpu" and args.half:
+        parser.error("--half requires a CUDA device")
+    if min(args.imgsz, args.batch) < 1 or args.workers < 0:
+        parser.error("Image size and batch must be positive. Workers must be nonnegative.")
     for path in (args.data, args.weights):
         if not path.is_file():
             parser.error(f"File not found: {path}")
@@ -39,6 +45,7 @@ def main(argv: Sequence[str] | None = None) -> None:
     os.environ.setdefault("YOLO_AUTOINSTALL", "false")
     import torch
 
+    from d2r_cfa.eval_metrics import evaluation_details
     from d2r_cfa.models import configure_backend
 
     configure_backend(args.backend, args.fusion_source, args.sampling_source)
@@ -53,28 +60,45 @@ def main(argv: Sequence[str] | None = None) -> None:
         stream.seek(0)
         checkpoint = torch.load(stream, map_location="cpu", weights_only=False)
     model = (checkpoint.get("ema") or checkpoint["model"]).float().eval().requires_grad_(False)
+    modality = args.modality or checkpoint.get("input_modality", "paired")
+    if modality in ("rgb", "ir"):
+        from d2r_cfa.refit import model_input
+
+        def select_modality(_module, inputs):
+            return (model_input(inputs[0], modality),)
+
+        model.register_forward_pre_hook(select_modality)
     options = dict(
         task="obb", data=str(args.data.resolve()), device=args.device, split=args.split,
-        imgsz=args.imgsz, batch=args.batch, workers=args.workers, ch=6, half=False,
+        imgsz=args.imgsz, batch=args.batch, workers=args.workers, ch=6, half=args.half,
         rect=True, augment=False, conf=0.25, iou=0.70, max_det=300, plots=False,
     )
     validator = OBBValidator(args=options, save_dir=output)
+    native_print_results = validator.print_results
+
+    def print_results():
+        validator.args.plots = False
+        return native_print_results()
+
     # The legacy validation path always attempts plotting, even with plots=False.
     with (
         patch.object(data_utils, "check_font", lambda *args, **kwargs: None),
         patch.object(engine, "AutoBackend", functools.partial(engine.AutoBackend, fuse=False)),
         patch.object(validator, "plot_val_samples", lambda *args, **kwargs: None),
         patch.object(validator, "plot_predictions", lambda *args, **kwargs: None),
+        patch.object(validator, "print_results", print_results),
     ):
         metrics = validator(model=model)
 
     report = {
         "checkpoint_sha256": digest.hexdigest(),
         "split": args.split,
+        "input_modality": modality,
         "images": validator.seen,
         "parameters": sum(parameter.numel() for parameter in model.parameters()),
         "options": options,
         "metrics": {key: float(value) for key, value in metrics.items()},
+        **evaluation_details(validator, overlap="probiou"),
     }
     (output / "metrics.json").write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
 
